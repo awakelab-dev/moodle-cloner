@@ -314,7 +314,10 @@ if [[ "$SOURCE_MODE" == "local" ]]; then
     exit 1
   }
 else
-  source_exec "test -f $(quote_shell "$CONFIG_FILE")" || {
+  # `|| sudo -n test -f`: en los origenes el directorio Moodle suele ser
+  # `dr-xrws--- www-data:www-data`, y sin permiso de paso en el directorio
+  # `test -f` da falso aunque el archivo exista (mismo caso que el awk de parse_cfg).
+  source_exec "test -f $(quote_shell "$CONFIG_FILE") || sudo -n test -f $(quote_shell "$CONFIG_FILE")" || {
     err "config.php not found at $CONFIG_FILE en el origen remoto ${SOURCE_SSH_TARGET}."
     exit 1
   }
@@ -324,7 +327,7 @@ SRC_WEB_USER=""
 if [[ "$SOURCE_MODE" == "local" ]]; then
   SRC_WEB_USER="$(stat -c '%U' "$CONFIG_FILE" 2>/dev/null || true)"
 else
-  SRC_WEB_USER="$(source_exec "stat -c %U $(quote_shell "$CONFIG_FILE")" 2>/dev/null || true)"
+  SRC_WEB_USER="$(source_exec "stat -c %U $(quote_shell "$CONFIG_FILE") 2>/dev/null || sudo -n stat -c %U $(quote_shell "$CONFIG_FILE")" 2>/dev/null || true)"
 fi
 if [[ -z "${SRC_WEB_USER:-}" || "$SRC_WEB_USER" == "UNKNOWN" ]]; then
   SRC_WEB_USER="www-data"

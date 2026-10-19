@@ -5,6 +5,16 @@ Every code iteration must bump the version in `VERSION` and add an entry below.
 
 Format: `YYYY-MM-DD - vX.Y.Z - Short description` followed by a bulleted list.
 
+## v0.26.3 - 2026-10-19
+
+Fix: el clonador de instancias decia "config.php not found" en origenes remotos donde el archivo si existe.
+
+En los origenes, el directorio Moodle suele tener modo `dr-xrws--- www-data:www-data`: el usuario SSH (`ubuntu`) no tiene permiso de paso, asi que `test -f .../config.php` daba falso aunque el archivo estuviera ahi. Visto clonando `virtualahkformacion` desde `35.181.174.52` (`sudo test -f` confirmaba que existia).
+
+- `moodle-clone-web.sh`: la comprobacion previa del `config.php` remoto hace `test -f || sudo -n test -f`, igual que la lectura de `parse_cfg` (`awk || sudo -n awk`, desde v0.12.0).
+- La deteccion del usuario web del origen (`stat -c %U`) tiene el mismo fallback con `sudo -n`; antes caia siempre al valor por defecto `www-data`.
+- Sin pasos de deploy extra: `git pull` + `pm2 restart moodle-cloner-api`.
+
 ## v0.26.2 - 2026-10-15
 
 Fix: vuelve la persistencia de los lotes de Alexia en MySQL y la reanudacion tras un reinicio, que se habian perdido en v0.25.2.
