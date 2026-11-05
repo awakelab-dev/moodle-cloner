@@ -5,6 +5,16 @@ Every code iteration must bump the version in `VERSION` and add an entry below.
 
 Format: `YYYY-MM-DD - vX.Y.Z - Short description` followed by a bulleted list.
 
+## v0.26.4 - 2026-11-05
+
+Fix: el instalador de plugins ponia el plugin en la carpeta equivocada cuando el ZIP venia envuelto en una carpeta con otro nombre, y eso tumbaba la plataforma.
+
+El 2026-11-05 `local_scorm_progress_v1.zip` (envuelto en `local_scorm_progress/`) se instalo en `ibecon/local/local_scorm_progress`. Moodle exige `local/scorm_progress` (el `$plugin->component` sin el prefijo del tipo): `upgrade.php` abortaba con `plugin_misplaced_exception` y toda plataforma-ibecon quedaba bloqueada en la pantalla de actualizacion. El 2026-11-04 paso lo mismo con `local_videotracking` en Sanase Test.
+
+- `detect_plugin_folder_name`: el nombre de la carpeta sale SIEMPRE del `$plugin->component` del version.php cuando existe. La carpeta envolvente del ZIP solo se usa si el version.php no declara componente (plugins muy antiguos).
+- El paso de copia no cambia: copia el contenido de la carpeta del ZIP, se llame como se llame, a `<tipo>/<componente sin prefijo>`.
+- Sin pasos de deploy extra: `git pull` + `pm2 restart moodle-cloner-api`.
+
 ## v0.26.3 - 2026-10-19
 
 Fix: el clonador de instancias decia "config.php not found" en origenes remotos donde el archivo si existe.

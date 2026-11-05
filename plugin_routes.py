@@ -154,22 +154,26 @@ def plugin_root_in_zip(zip_path: Path) -> str:
 def detect_plugin_folder_name(zip_path: Path) -> str:
     """Nombre de la carpeta del plugin dentro de su tipo (`blocks/<esto>`).
 
-    Si el ZIP viene envuelto en una carpeta, es esa carpeta. Si trae los archivos
-    sueltos, sale del `$plugin->component` (`block_configurable_reports` ->
-    `configurable_reports`): el nombre del ZIP no sirve, suele ser algo como
-    `moodle-block_configurable_reports-main`.
+    Sale siempre del `$plugin->component` cuando el version.php lo declara
+    (`local_scorm_progress` -> `scorm_progress`), que es lo que Moodle exige:
+    con la carpeta en otro sitio aborta con `plugin_misplaced_exception` y la
+    plataforma entera queda bloqueada en la pantalla de actualizacion. Ni el
+    nombre del ZIP ni el de su carpeta envolvente sirven: el 2026-11-05 un ZIP
+    envuelto en `local_scorm_progress/` acabo en `ibecon/local/local_scorm_progress`
+    y tumbo plataforma-ibecon. La carpeta envolvente solo se usa si no hay
+    `$plugin->component` (plugins muy antiguos).
     """
     root = plugin_root_in_zip(zip_path)
-    if root:
+    component = read_plugin_component(zip_path)
+    if component:
+        name = component.split("_", 1)[1]
+    elif root:
         name = root
     else:
-        component = read_plugin_component(zip_path)
-        if not component:
-            raise ValueError(
-                "El ZIP trae los archivos sueltos y su version.php no declara "
-                "$plugin->component: no se puede saber el nombre de la carpeta."
-            )
-        name = component.split("_", 1)[1]
+        raise ValueError(
+            "El ZIP trae los archivos sueltos y su version.php no declara "
+            "$plugin->component: no se puede saber el nombre de la carpeta."
+        )
     if not _PLUGIN_NAME_RE.match(name):
         raise ValueError(
             f"Nombre de carpeta de plugin no valido: {name!r} "
