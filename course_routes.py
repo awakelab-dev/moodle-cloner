@@ -545,6 +545,29 @@ _copy_jobs: dict[str, dict[str, Any]] = {}
 _copy_jobs_lock = threading.Lock()
 
 
+_AWK_NOTES = {
+    "migrado": "informes creados",
+    "ya_tiene_informes": "ya tenia informes de Awakelab",
+    "con_alumnos": "tiene alumnos: se migra en el barrido",
+    "error_replica": "ERROR en la migracion de informes (revisar)",
+    "error_verificacion": "ERROR en la verificacion de informes (revisar)",
+    "error": "no se pudo migrar los informes (revisar)",
+}
+
+
+def _awk_note(awk: Any) -> str:
+    """Texto corto para el mensaje del destino; vacio cuando no aplica (sin iTOP, sin script, sin migrar)."""
+    if not isinstance(awk, dict):
+        return ""
+    estado = str(awk.get("estado") or "")
+    nota = _AWK_NOTES.get(estado)
+    if not nota:
+        return ""
+    if estado == "migrado" and awk.get("informes_creados"):
+        nota = f"{awk['informes_creados']} {nota}"
+    return f" · Awakelab: {nota}"
+
+
 def _copy_job_event(job_id: str, total: int):
     """Traductor de eventos de course_copier a filas en la base."""
     def handler(name: str, data: dict[str, Any]) -> None:
@@ -569,6 +592,7 @@ def _copy_job_event(job_id: str, total: int):
                 payload = None
                 if result.success:
                     payload = {
+                        "awk_informes": result.data.get("awk_informes"),
                         "course_id": result.data.get("course_id"),
                         "course_url": result.data.get("course_url"),
                         "category_id": result.data.get("category_id"),
@@ -577,7 +601,7 @@ def _copy_job_event(job_id: str, total: int):
                 db.course_copy_update_target(
                     job_id, data["index"],
                     "completed" if result.success else "error",
-                    message="Restaurado" if result.success else None,
+                    message=("Restaurado" + _awk_note(result.data.get("awk_informes"))) if result.success else None,
                     result=payload,
                     error=(result.error_detail or None) if not result.success else None,
                 )

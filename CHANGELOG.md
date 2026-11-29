@@ -5,6 +5,18 @@ Every code iteration must bump the version in `VERSION` and add an entry below.
 
 Format: `YYYY-MM-DD - vX.Y.Z - Short description` followed by a bulleted list.
 
+## v0.27.0 - 2026-11-29
+
+Nuevo: al copiar un curso a una plataforma de Grupo Aspasia que ya migro sus informes de iTOP a Awakelab (block_configurable_reports), el curso copiado queda migrado tambien, sin esperar al barrido nocturno.
+
+Contexto: proyecto awk-plugin-time-manager, Hito 10. Las copias desde Catalejo llegan con sus informes de iTOP aunque iTOP este desactivado en el destino (visto en Adalid, cursos 704 y 710), pero sin informes de Awakelab, porque el bloque de Awakelab aun no tiene backup/restore.
+
+- `course_copier.py`: despues de un restore correcto, `restore_course_on_server` llama a `awk_migrate_cloned_course`, que ejecuta en el destino `sudo -u <web_user> php /var/opt/awk-h9/hito10-curso-clonado.php --wwwroot=<moodle_path> --courseid=<nuevo> --ejecutar --json` (constante `AWK_CURSO_CLONADO`).
+- El script decide por si mismo y solo actua si la plataforma ya esta migrada (bloque 4.4.52 o posterior, iTOP desactivado y su menu oculto), el curso trae informes de iTOP, no tiene informes de Awakelab "NN-..." y no tiene alumnos. Replica los informes (visibles) y la seleccion de secciones, y deja el registro de reversion en `/var/opt/awk-h9/<instancia>/cloner/`. En cualquier otro caso no toca nada (`plataforma_sin_migrar`, `sin_informes_itop`, `ya_tiene_informes`, `con_alumnos`...).
+- Nunca hace fallar la copia: el resultado va en `data.awk_informes` (y en el `result` del destino en la base). Si el destino no tiene el script (plataformas fuera de Grupo Aspasia), queda `sin_script` y no pasa nada.
+- `course_routes.py`: el mensaje del destino anade una nota corta cuando el paso hizo algo o fallo ("Restaurado · Awakelab: 8 informes creados").
+- Sin pasos de deploy extra en el Cloner: `git pull` + `pm2 restart moodle-cloner-api`. El script `hito10-curso-clonado.php` lo instala en cada servidor el proyecto awk-plugin-time-manager (no viaja con este repo).
+
 ## v0.26.4 - 2026-11-05
 
 Fix: el instalador de plugins ponia el plugin en la carpeta equivocada cuando el ZIP venia envuelto en una carpeta con otro nombre, y eso tumbaba la plataforma.

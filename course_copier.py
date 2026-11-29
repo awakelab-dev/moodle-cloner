@@ -15,6 +15,9 @@ import paramiko
 
 INVENTORY_FILE = Path("inventario.json")
 REMOTE_TMP_DIR = "/tmp"
+# Migracion de informes iTOP -> Awakelab (proyecto awk-plugin-time-manager, Hito 10). El script vive en los
+# servidores de Grupo Aspasia; en los que no lo tienen el paso se salta solo.
+AWK_CURSO_CLONADO = "/var/opt/awk-h9/hito10-curso-clonado.php"
 
 
 @dataclass
@@ -371,6 +374,16 @@ def restore_course_on_server(
 
         result.data = payload
         result.success = True
+
+        # Paso posterior (v0.27.0): si el destino ya migro sus informes de iTOP a Awakelab, migra tambien
+        # el curso recien restaurado. Nunca hace fallar la copia: cualquier problema queda en awk_informes.
+        try:
+            new_course_id = int((payload.get("new_course") or {}).get("id") or 0)
+            result.data["awk_informes"] = awk_migrate_cloned_course(
+                result, ssh, destination_server, new_course_id, sudo_password,
+            )
+        except Exception as exc:  # noqa: BLE001 - la copia ya esta hecha
+            result.data["awk_informes"] = {"estado": "error", "mensaje": str(exc)[:500]}
     except RemoteCommandError as exc:
         result.error_detail = (
             exc.log.stderr.rstrip("\n")
@@ -409,6 +422,54 @@ def restore_course_on_server(
         result.success = result.success and not bool(result.error_detail)
 
     return result
+
+
+def awk_migrate_cloned_course(
+    result: ServerResult,
+    ssh: paramiko.SSHClient,
+    server: dict[str, Any],
+    course_id: int,
+    sudo_password: str | None,
+) -> dict[str, Any]:
+    """Migra a Awakelab los informes de iTOP del curso recien restaurado (Hito 10).
+
+    Llama en el destino a `hito10-curso-clonado.php`, que decide por si mismo: solo actua si la plataforma
+    ya esta migrada, el curso trae informes de iTOP, no tiene informes de Awakelab y no tiene alumnos;
+    replica (visibles) y copia las secciones, con registro de reversion en el servidor. Devuelve su JSON
+    (`estado`, `mensaje`, ...). Nunca lanza por un resultado del script: el comando no hace fallar la copia.
+    """
+    if course_id <= 0:
+        return {"estado": "sin_curso", "mensaje": "El restore no devolvio el id del curso nuevo."}
+    moodle_path = str(server["moodle_path"]).rstrip("/")
+    web_user = str(server["web_user"])
+    log = execute_remote(
+        result,
+        ssh,
+        step="Awakelab: migrar informes de iTOP del curso copiado",
+        command=(
+            f"sudo -u {q(web_user)} env HOME=/tmp php {q(AWK_CURSO_CLONADO)} "
+            f"--wwwroot={q(moodle_path)} --courseid={int(course_id)} --ejecutar --json"
+        ),
+        sudo_password=sudo_password,
+        timeout=900,
+        fail_on_error=False,
+    )
+    salida = f"{log.stdout}\n{log.stderr}"
+    for line in reversed(log.stdout.strip().splitlines()):
+        line = line.strip()
+        if line.startswith("{") and line.endswith("}"):
+            try:
+                data = json.loads(line)
+            except json.JSONDecodeError:
+                break
+            if isinstance(data, dict) and data.get("estado"):
+                data["exit_status"] = log.exit_status
+                return data
+            break
+    if "Could not open input file" in salida:
+        return {"estado": "sin_script", "mensaje": "El servidor destino no tiene el script de migracion de Awakelab."}
+    detalle = (log.stderr.strip() or log.stdout.strip() or f"exit status {log.exit_status}")[-500:]
+    return {"estado": "error", "mensaje": detalle, "exit_status": log.exit_status}
 
 
 def copy_course_on_server(server: dict[str, Any], course_id: int) -> ServerResult:
