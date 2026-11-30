@@ -196,6 +196,11 @@
                           <label class="block text-xs font-medium text-slate-300 mb-1">Vhost origen (ruta)</label>
                           <input type="text" name="source_vhost" value="" placeholder="/etc/nginx/sites-available/moodle.example.com" class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent" />
                         </div>
+                        <div>
+                          <label class="block text-xs font-medium text-slate-300 mb-1">Version PHP origen</label>
+                          <input type="text" name="source_php_version" value="" inputmode="decimal" placeholder="8.3 (vacia = php del sistema)" class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent" />
+                          <p class="mt-1 text-xs text-slate-500">Se usa para los CLI de Moodle en origen y destino, y para el socket FPM del vhost nuevo.</p>
+                        </div>
                       </div>
                       <div class="flex items-center gap-2 pt-2">
                         <input id="maintenance_source" type="checkbox" name="maintenance_source" class="h-4 w-4 rounded border-slate-600 bg-slate-900 text-primary-500 focus:ring-primary-500" checked />
@@ -697,6 +702,7 @@
                     <div><label class="block text-[11px] text-slate-400 mb-0.5">Ruta Moodle</label><input class="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500" id="ax-cfg-catalejo-moodle" placeholder="/var/www/html/moodle"></div>
                     <div><label class="block text-[11px] text-slate-400 mb-0.5">Ruta Moodledata</label><input class="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500" id="ax-cfg-catalejo-data" placeholder="/var/www/moodledata"></div>
                     <div><label class="block text-[11px] text-slate-400 mb-0.5">Usuario Web</label><input class="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500" id="ax-cfg-catalejo-webuser" value="www-data"></div>
+                    <div><label class="block text-[11px] text-slate-400 mb-0.5">Version PHP</label><input class="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500" id="ax-cfg-catalejo-php" inputmode="decimal" placeholder="8.3 (vacia = php)"></div>
                     <div class="flex items-end"><button onclick="window.__axTestConn('catalejo')" class="w-full rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700">Probar</button></div>
                   </div>
                 </div>
@@ -712,6 +718,7 @@
                     <div><label class="block text-[11px] text-slate-400 mb-0.5">Ruta Moodle</label><input class="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500" id="ax-cfg-alexia-moodle" placeholder="/var/www/html/moodle"></div>
                     <div><label class="block text-[11px] text-slate-400 mb-0.5">Ruta Moodledata</label><input class="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500" id="ax-cfg-alexia-data" placeholder="/var/www/moodledata"></div>
                     <div><label class="block text-[11px] text-slate-400 mb-0.5">Usuario Web</label><input class="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500" id="ax-cfg-alexia-webuser" value="www-data"></div>
+                    <div><label class="block text-[11px] text-slate-400 mb-0.5">Version PHP</label><input class="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500" id="ax-cfg-alexia-php" inputmode="decimal" placeholder="8.3 (vacia = php)"></div>
                     <div class="flex items-end"><button onclick="window.__axTestConn('alexia')" class="w-full rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700">Probar</button></div>
                   </div>
                 </div>
@@ -1069,6 +1076,16 @@
                     <label class="block text-xs font-medium text-slate-300 mb-1">Ruta vhost Nginx</label>
                     <input id="pf-vhost_path" type="text" placeholder="/etc/nginx/sites-available/ejemplo.awakelab.world" class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500" />
                     <p class="mt-1 text-xs text-slate-500">Necesaria para el Clonador Moodle.</p>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Version Moodle</label>
+                    <input id="pf-moodle_version" type="text" inputmode="decimal" placeholder="4.5" class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500" />
+                    <p class="mt-1 text-xs text-slate-500">Mayor.menor (4.5). Se contrasta con el servidor al Verificar.</p>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Version PHP</label>
+                    <input id="pf-php_version" type="text" inputmode="decimal" placeholder="8.3" class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500" />
+                    <p class="mt-1 text-xs text-slate-500">Los comandos usan <span class="font-mono">php8.3</span>. Vacia = <span class="font-mono">php</span> del sistema.</p>
                   </div>
                   <div>
                     <label class="block text-xs font-medium text-slate-300 mb-1">Usuario web</label>
@@ -2975,6 +2992,8 @@
           moodle_path: val('moodle_path'),
           moodledata_path: val('moodledata_path'),
           vhost_path: val('vhost_path'),
+          moodle_version: val('moodle_version'),
+          php_version: val('php_version'),
           web_user: val('web_user'),
           web_group: val('web_group'),
           sudo_requires_password: document.getElementById('pf-sudo_requires_password').checked,
@@ -2989,6 +3008,8 @@
         if (!p.ssh_user) return 'Ingresa el usuario SSH.';
         if (!p.moodle_path) return 'Ingresa la ruta Moodle.';
         if (!p.web_user) return 'Ingresa el usuario web.';
+        if (p.moodle_version && !/^\d+\.\d+(\.\d+)?\+?$/.test(p.moodle_version)) return 'Version Moodle invalida: usa mayor.menor, por ejemplo 4.5.';
+        if (p.php_version && !/^(php)?\d+\.\d+(\.\d+)?$/i.test(p.php_version)) return 'Version PHP invalida: usa mayor.menor, por ejemplo 8.3.';
         if (state.editingIndex === null && !p.ssh_password && !p.ssh_key_path) return 'Indica contrasena SSH o ruta de llave SSH.';
         return '';
       }
@@ -3051,6 +3072,8 @@
         setVal('moodle_path', s.moodle_path);
         setVal('moodledata_path', s.moodledata_path || '');
         setVal('vhost_path', s.vhost_path || '');
+        setVal('moodle_version', s.moodle_version || '');
+        setVal('php_version', s.php_version || '');
         setVal('web_user', s.web_user);
         setVal('web_group', s.web_group);
         document.getElementById('pf-sudo_requires_password').checked = !!s.sudo_requires_password;
@@ -3106,6 +3129,11 @@
             </div>
             <div class="mt-2 text-[11px] text-slate-400">
               Direccion IP: <span class="text-slate-300 font-mono">${esc(s.host)}</span>
+            </div>
+            <div class="mt-1 text-[11px] text-slate-400">
+              ${(s.moodle_version || s.php_version)
+                ? `Moodle <span class="text-slate-300 font-mono">${esc(s.moodle_version || '?')}</span> · PHP <span class="text-slate-300 font-mono">${esc(s.php_version || '?')}</span> <span class="text-slate-600">(${esc(s.php_cli || 'php')})</span>`
+                : '<span class="text-slate-600 italic">Versiones sin declarar (usa php del sistema)</span>'}
             </div>
             <div class="mt-2 space-y-1 text-[11px]">
               ${capRow('Acepta Instalacion Plugin', s.capabilities && s.capabilities.plugin_install)}
@@ -3212,7 +3240,8 @@
       // anterior ya no describe los datos nuevos.
       function sigOf(s) {
         return [s.name, s.url, s.host, s.port, s.ssh_user, s.ssh_key_path,
-                s.moodle_path, s.moodledata_path, s.vhost_path].join('|');
+                s.moodle_path, s.moodledata_path, s.vhost_path,
+                s.moodle_version, s.php_version].join('|');
       }
       function stateOf(index) {
         const server = state.servers.find(x => x.index === index);
@@ -3463,6 +3492,7 @@
           source_dir: sourceOrigin === 'manual' ? String(fd.get('source_dir') || '').trim() : '',
           source_data: sourceOrigin === 'manual' ? String(fd.get('source_data') || '').trim() : '',
           source_vhost: sourceOrigin === 'manual' ? String(fd.get('source_vhost') || '').trim() : '',
+          source_php_version: sourceOrigin === 'manual' ? String(fd.get('source_php_version') || '').trim() : '',
           maintenance_source: fd.get('maintenance_source') === 'on',
           new_key: String(fd.get('new_key') || '').trim(),
           new_domain: String(fd.get('new_domain') || '').trim(),
@@ -4197,6 +4227,7 @@
             $(`ax-cfg-${server}-moodle`).value = s.moodle_path || '';
             $(`ax-cfg-${server}-data`).value = s.moodledata_path || '';
             $(`ax-cfg-${server}-webuser`).value = s.web_user || 'www-data';
+            $(`ax-cfg-${server}-php`).value = s.php_version || '';
           }
         } catch (e) { console.error('Error loading alexia config:', e); }
       }
@@ -4212,6 +4243,7 @@
             moodle_path: $(`ax-cfg-${server}-moodle`).value,
             moodledata_path: $(`ax-cfg-${server}-data`).value,
             web_user: $(`ax-cfg-${server}-webuser`).value,
+            php_version: $(`ax-cfg-${server}-php`).value.trim(),
           };
           const pass = $(`ax-cfg-${server}-pass`).value;
           if (pass) data[server].ssh_password = pass;

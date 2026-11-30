@@ -13,6 +13,8 @@ from typing import Any, Callable, Optional
 
 import paramiko
 
+from moodle_runtime import php_cli
+
 INVENTORY_FILE = Path("inventario.json")
 REMOTE_TMP_DIR = "/tmp"
 # Migracion de informes iTOP -> Awakelab (proyecto awk-plugin-time-manager, Hito 10). El script vive en los
@@ -92,6 +94,10 @@ def load_inventory(path: Path) -> list[dict[str, Any]]:
         # URL publica de la plataforma. Solo informativa (la UI la muestra como
         # enlace); las entradas viejas del inventario no la traen.
         server.setdefault("url", "")
+        # Versiones declaradas en Plataformas (ver moodle_runtime). Vacias =
+        # `php` del sistema, el comportamiento anterior a v0.28.0.
+        server.setdefault("moodle_version", "")
+        server.setdefault("php_version", "")
 
     return servers
 
@@ -216,7 +222,7 @@ def create_course_backup(
             ssh,
             step="Generar backup del curso origen",
             command=(
-                f"sudo -u {q(web_user)} env HOME=/tmp php {q(remote_script_path)} "
+                f"sudo -u {q(web_user)} env HOME=/tmp {php_cli(source_server)} {q(remote_script_path)} "
                 f"--courseid={int(course_id)} --destination={q(remote_work_dir)}"
             ),
             sudo_password=sudo_password,
@@ -355,7 +361,7 @@ def restore_course_on_server(
             ssh,
             step="Restaurar curso en Moodle destino",
             command=(
-                f"sudo -u {q(web_user)} env HOME=/tmp php {q(remote_script_path)} "
+                f"sudo -u {q(web_user)} env HOME=/tmp {php_cli(destination_server)} {q(remote_script_path)} "
                 f"--backupfile={q(remote_backup_path)} "
                 f"--categoryid={int(backup_artifact.category_id)} "
                 f"--destinationcategoryid={destination_category_id} "
@@ -437,6 +443,10 @@ def awk_migrate_cloned_course(
     ya esta migrada, el curso trae informes de iTOP, no tiene informes de Awakelab y no tiene alumnos;
     replica (visibles) y copia las secciones, con registro de reversion en el servidor. Devuelve su JSON
     (`estado`, `mensaje`, ...). Nunca lanza por un resultado del script: el comando no hace fallar la copia.
+
+    Corre con el PHP declarado para la plataforma destino (`php_version` en Plataformas, via `php_cli`):
+    el script carga el `config.php` de ese Moodle, y en un host con plataformas 8.1 y 8.3 conviviendo el
+    `php` del sistema puede no ser el de la plataforma.
     """
     if course_id <= 0:
         return {"estado": "sin_curso", "mensaje": "El restore no devolvio el id del curso nuevo."}
@@ -447,7 +457,7 @@ def awk_migrate_cloned_course(
         ssh,
         step="Awakelab: migrar informes de iTOP del curso copiado",
         command=(
-            f"sudo -u {q(web_user)} env HOME=/tmp php {q(AWK_CURSO_CLONADO)} "
+            f"sudo -u {q(web_user)} env HOME=/tmp {php_cli(server)} {q(AWK_CURSO_CLONADO)} "
             f"--wwwroot={q(moodle_path)} --courseid={int(course_id)} --ejecutar --json"
         ),
         sudo_password=sudo_password,
@@ -466,6 +476,10 @@ def awk_migrate_cloned_course(
                 data["exit_status"] = log.exit_status
                 return data
             break
+    php = php_cli(server)
+    if log.exit_status == 127 or f"{php}: command not found" in salida:
+        return {"estado": "error", "mensaje": f"El servidor destino no tiene el binario {php}. "
+                "Revisa la version de PHP declarada en Plataformas.", "exit_status": log.exit_status}
     if "Could not open input file" in salida:
         return {"estado": "sin_script", "mensaje": "El servidor destino no tiene el script de migracion de Awakelab."}
     detalle = (log.stderr.strip() or log.stdout.strip() or f"exit status {log.exit_status}")[-500:]
@@ -502,7 +516,7 @@ def copy_course_on_server(server: dict[str, Any], course_id: int) -> ServerResul
             ssh,
             step="Copiar curso en Moodle",
             command=(
-                f"sudo -u {q(web_user)} env HOME=/tmp php "
+                f"sudo -u {q(web_user)} env HOME=/tmp {php_cli(server)} "
                 f"{q(remote_script_path)} --courseid={int(course_id)}"
             ),
             sudo_password=sudo_password,
@@ -618,7 +632,7 @@ def run_moodle_cli_script(
             remote_file.write(php_script)
         sftp.chmod(remote_script_path, 0o644)
 
-        command = f"sudo -u {q(web_user)} env HOME=/tmp php {q(remote_script_path)}"
+        command = f"sudo -u {q(web_user)} env HOME=/tmp {php_cli(server)} {q(remote_script_path)}"
         if command_args:
             command = f"{command} {command_args}"
 

@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import paramiko
 
 import db
+from moodle_runtime import normalize_php_version, php_cli_for_version
 
 try:
     import openpyxl
@@ -39,7 +40,7 @@ class AlexiaRouteError(Exception):
 class ServerConfig:
     def __init__(self, name, host, port, ssh_user, ssh_password,
                  ssh_key_path, moodle_path, moodledata_path,
-                 web_user, sudo_password):
+                 web_user, sudo_password, php_version=""):
         self.name = name
         self.host = host
         self.port = int(port) if port else 22
@@ -50,6 +51,13 @@ class ServerConfig:
         self.moodledata_path = moodledata_path.rstrip("/")
         self.web_user = web_user or "www-data"
         self.sudo_password = sudo_password
+        # Version de PHP de la plataforma (ej. "8.3"). Vacia = `php` del
+        # sistema. Ver moodle_runtime.
+        try:
+            self.php_version = normalize_php_version(php_version)
+        except ValueError:
+            self.php_version = ""
+        self.php_cli = php_cli_for_version(self.php_version)
 
 
 def _load_config() -> dict:
@@ -76,6 +84,7 @@ def _server_from_config(name: str, cfg: dict) -> ServerConfig:
         moodledata_path=cfg.get("moodledata_path", "/var/www/moodledata"),
         web_user=cfg.get("web_user", "www-data"),
         sudo_password=cfg.get("sudo_password", ""),
+        php_version=cfg.get("php_version", ""),
     )
 
 
@@ -91,6 +100,7 @@ def _server_from_env(prefix: str) -> ServerConfig:
         moodledata_path=os.environ.get(f"{prefix}_MOODLEDATA_PATH", "/var/www/moodledata"),
         web_user=os.environ.get(f"{prefix}_WEB_USER", "www-data"),
         sudo_password=os.environ.get(f"{prefix}_SUDO_PASSWORD", ""),
+        php_version=os.environ.get(f"{prefix}_PHP_VERSION", ""),
     )
 
 
@@ -526,7 +536,7 @@ class _MoodleServer:
 
     def _run_php(self, script_content, extra_args="", timeout=600):
         script_path = self._upload_script(script_content)
-        cmd = f"sudo -u {self.config.web_user} env HOME=/tmp php {script_path}"
+        cmd = f"sudo -u {self.config.web_user} env HOME=/tmp {self.config.php_cli} {script_path}"
         if extra_args:
             cmd += " " + extra_args
         try:
@@ -1187,6 +1197,7 @@ def get_config() -> dict:
             "moodle_path": s.get("moodle_path", ""),
             "moodledata_path": s.get("moodledata_path", ""),
             "web_user": s.get("web_user", "www-data"),
+            "php_version": s.get("php_version", ""),
             "has_sudo_password": bool(s.get("sudo_password")),
         }
     return safe
@@ -1201,6 +1212,11 @@ def save_config(data: dict) -> dict:
             for key, val in data[server].items():
                 if key in ("has_password", "has_sudo_password"):
                     continue
+                if key == "php_version":
+                    try:
+                        val = normalize_php_version(val)
+                    except ValueError as exc:
+                        return {"success": False, "error": f"{server}: {exc}"}
                 current[server][key] = val
     _save_config(current)
     return {"success": True}

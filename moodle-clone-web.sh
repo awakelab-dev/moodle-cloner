@@ -105,9 +105,9 @@ cleanup() {
   if [[ "${SRC_MAINT_ENABLED:-0}" == "1" && "${REVERT_SRC_MAINT:-0}" == "1" ]]; then
     log "Disabling maintenance mode on source (cleanup)..."
     if [[ "${SOURCE_MODE:-local}" == "local" ]]; then
-      sudo -u "$SRC_WEB_USER" "$PHP_CLI" "$SRC_DIR/admin/cli/maintenance.php" --disable || true
+      sudo -u "$SRC_WEB_USER" "$MOODLE_PHP_CLI" "$SRC_DIR/admin/cli/maintenance.php" --disable || true
     else
-      source_exec "sudo -u $(quote_shell "$SRC_WEB_USER") $(quote_shell "$PHP_CLI") $(quote_shell "$SRC_DIR/admin/cli/maintenance.php") --disable || true"
+      source_exec "sudo -u $(quote_shell "$SRC_WEB_USER") $(quote_shell "$MOODLE_PHP_CLI") $(quote_shell "$SRC_DIR/admin/cli/maintenance.php") --disable || true"
     fi
   fi
 
@@ -153,7 +153,33 @@ remote_sudo_bash() {
   remote_exec "sudo bash -lc $(quote_shell "$script")"
 }
 
+# PHP_CLI: el php de ESTE host, solo para config_patch.php (PHP plano, sin
+# Moodle; cualquier version sirve).
+# MOODLE_PHP_CLI: el php con el que corren los CLI de Moodle (maintenance,
+# replace, purge_caches, cron) en el origen y en el destino. Sale de la
+# `php_version` de la plataforma en Plataformas (app.py lo pasa como php8.3);
+# sin declarar, `php` a secas, como antes. El destino corre el mismo codigo que
+# el origen, asi que necesita la misma version.
+# PHP_FPM_VERSION: socket FPM del vhost nuevo. Se deriva de MOODLE_PHP_CLI; el
+# default 8.1 es el valor que estaba fijo en el template hasta v0.27.0.
 PHP_CLI="${PHP_CLI:-php}"
+MOODLE_PHP_CLI="${MOODLE_PHP_CLI:-$PHP_CLI}"
+if [[ ! "$MOODLE_PHP_CLI" =~ ^php([0-9]+\.[0-9]+)?$ ]]; then
+  err "MOODLE_PHP_CLI invalido: '$MOODLE_PHP_CLI' (se espera php o phpX.Y)."
+  exit 1
+fi
+if [[ -z "${PHP_FPM_VERSION:-}" ]]; then
+  if [[ "$MOODLE_PHP_CLI" =~ ^php([0-9]+\.[0-9]+)$ ]]; then
+    PHP_FPM_VERSION="${BASH_REMATCH[1]}"
+  else
+    PHP_FPM_VERSION="8.1"
+  fi
+fi
+if [[ ! "$PHP_FPM_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+  err "PHP_FPM_VERSION invalido: '$PHP_FPM_VERSION'."
+  exit 1
+fi
+PHP_FPM_SOCK="/run/php/php${PHP_FPM_VERSION}-fpm.sock"
 require_cmd rsync sed grep awk mysql mysqldump "$PHP_CLI"
 if command -v certbot >/dev/null 2>&1; then HAS_CERTBOT=1; else HAS_CERTBOT=0; fi
 
@@ -298,6 +324,37 @@ fi
 
 if bool_true "$ENABLE_NGINX" && [[ "$DEPLOY_TARGET" == "local" ]]; then
   require_cmd nginx
+fi
+
+# --- Preflight: version de PHP en origen y destino ---------------------------
+# Antes de tocar nada: si el binario de la plataforma no existe en alguno de
+# los dos hosts, el job moriria con el origen ya en modo mantenimiento (origen)
+# o con la BD ya importada (destino).
+log "Preflight: PHP de Moodle = $MOODLE_PHP_CLI, socket FPM del vhost = $PHP_FPM_SOCK"
+if [[ "$SOURCE_MODE" == "local" ]]; then
+  require_cmd "$MOODLE_PHP_CLI"
+elif ! source_exec "command -v $(quote_shell "$MOODLE_PHP_CLI") >/dev/null 2>&1"; then
+  err "El origen $SOURCE_SSH_TARGET no tiene $MOODLE_PHP_CLI. Revisa la version de PHP"
+  err "declarada para la plataforma origen en Plataformas. Nada fue modificado."
+  exit 1
+fi
+if [[ "$DEPLOY_TARGET" == "local" ]]; then
+  require_cmd "$MOODLE_PHP_CLI"
+  if bool_true "$ENABLE_NGINX" && [[ ! -S "$PHP_FPM_SOCK" ]]; then
+    err "No existe $PHP_FPM_SOCK en este host: instala/arranca php${PHP_FPM_VERSION}-fpm. Nada fue modificado."
+    exit 1
+  fi
+else
+  if ! remote_bash "command -v $(quote_shell "$MOODLE_PHP_CLI") >/dev/null 2>&1"; then
+    err "El destino $REMOTE_SSH_TARGET no tiene $MOODLE_PHP_CLI: la plataforma clonada"
+    err "corre el mismo Moodle que el origen y necesita esa version. Nada fue modificado."
+    exit 1
+  fi
+  if bool_true "$ENABLE_NGINX" && ! remote_bash "test -S $(quote_shell "$PHP_FPM_SOCK")"; then
+    err "El destino $REMOTE_SSH_TARGET no tiene $PHP_FPM_SOCK: instala/arranca"
+    err "php${PHP_FPM_VERSION}-fpm alli antes de clonar. Nada fue modificado."
+    exit 1
+  fi
 fi
 
 CONFIG_FILE="$SRC_DIR/config.php"
@@ -449,9 +506,9 @@ fi
 if bool_true "$ENABLE_SRC_MAINT"; then
   log "Enabling maintenance mode on source..."
   if [[ "$SOURCE_MODE" == "local" ]]; then
-    sudo -u "$SRC_WEB_USER" "$PHP_CLI" "$SRC_DIR/admin/cli/maintenance.php" --enable
+    sudo -u "$SRC_WEB_USER" "$MOODLE_PHP_CLI" "$SRC_DIR/admin/cli/maintenance.php" --enable
   else
-    source_exec "sudo -u $(quote_shell "$SRC_WEB_USER") $(quote_shell "$PHP_CLI") $(quote_shell "$SRC_DIR/admin/cli/maintenance.php") --enable"
+    source_exec "sudo -u $(quote_shell "$SRC_WEB_USER") $(quote_shell "$MOODLE_PHP_CLI") $(quote_shell "$SRC_DIR/admin/cli/maintenance.php") --enable"
   fi
   SRC_MAINT_ENABLED=1
 else
@@ -661,7 +718,7 @@ server {
     location ~ [^/]\.php(/|$) {
         fastcgi_split_path_info ^(.+\.php)(/.+)\$;
         fastcgi_index index.php;
-        fastcgi_pass unix:/run/php/php8.1-fpm.sock;
+        fastcgi_pass unix:${PHP_FPM_SOCK};
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
         fastcgi_param PATH_INFO \$fastcgi_path_info;
@@ -730,7 +787,7 @@ if bool_true "$ENABLE_REPLACE"; then
     if [[ "$DEPLOY_TARGET" == "local" ]]; then
       pushd "$DEST_DIR" >/dev/null
       set +e
-      sudo -u www-data "$PHP_CLI" admin/tool/replace/cli/replace.php --non-interactive --shorten --search="$SRC_WWWROOT" --replace="$NEW_URL"
+      sudo -u www-data "$MOODLE_PHP_CLI" admin/tool/replace/cli/replace.php --non-interactive --shorten --search="$SRC_WWWROOT" --replace="$NEW_URL"
       REPLACE_RC=$?
       set -e
       popd >/dev/null
@@ -739,7 +796,7 @@ if bool_true "$ENABLE_REPLACE"; then
       # remote_sudo_bash (root) needed because $DEST_DIR is chowned to www-data and the
       # source-side perms (often 750) leave the ubuntu SSH user without execute on the dir.
       # We escalate to root for the cd, then drop to www-data for the PHP CLI itself.
-      remote_sudo_bash "cd $(quote_shell "$DEST_DIR") && sudo -u www-data $(quote_shell "$PHP_CLI") admin/tool/replace/cli/replace.php --non-interactive --shorten --search=$(quote_shell "$SRC_WWWROOT") --replace=$(quote_shell "$NEW_URL")"
+      remote_sudo_bash "cd $(quote_shell "$DEST_DIR") && sudo -u www-data $(quote_shell "$MOODLE_PHP_CLI") admin/tool/replace/cli/replace.php --non-interactive --shorten --search=$(quote_shell "$SRC_WWWROOT") --replace=$(quote_shell "$NEW_URL")"
       REPLACE_RC=$?
       set -e
     fi
@@ -758,10 +815,10 @@ if bool_true "$ENABLE_PURGE"; then
   log "Purging caches ..."
   if [[ "$DEPLOY_TARGET" == "local" ]]; then
     pushd "$DEST_DIR" >/dev/null
-    sudo -u www-data "$PHP_CLI" admin/cli/purge_caches.php || true
+    sudo -u www-data "$MOODLE_PHP_CLI" admin/cli/purge_caches.php || true
     popd >/dev/null
   else
-    remote_sudo_bash "cd $(quote_shell "$DEST_DIR") && sudo -u www-data $(quote_shell "$PHP_CLI") admin/cli/purge_caches.php || true"
+    remote_sudo_bash "cd $(quote_shell "$DEST_DIR") && sudo -u www-data $(quote_shell "$MOODLE_PHP_CLI") admin/cli/purge_caches.php || true"
   fi
 else
   warn "Skipping cache purge."
@@ -769,7 +826,7 @@ fi
 
 if bool_true "$ENABLE_CRON"; then
   log "Ensuring cron entry for www-data ..."
-  CRON_LINE="*/1 * * * * ${PHP_CLI} ${DEST_DIR}/admin/cli/cron.php >/dev/null 2>&1"
+  CRON_LINE="*/1 * * * * ${MOODLE_PHP_CLI} ${DEST_DIR}/admin/cli/cron.php >/dev/null 2>&1"
   if [[ "$DEPLOY_TARGET" == "local" ]]; then
     if sudo crontab -u www-data -l 2>/dev/null | grep -Fq "${DEST_DIR}/admin/cli/cron.php"; then
       log "Cron entry already present for this instance."
@@ -791,9 +848,9 @@ fi
 
 if bool_true "$DISABLE_NEW_MAINT"; then
   if [[ "$DEPLOY_TARGET" == "local" ]]; then
-    sudo -u www-data "$PHP_CLI" "$DEST_DIR/admin/cli/maintenance.php" --disable || true
+    sudo -u www-data "$MOODLE_PHP_CLI" "$DEST_DIR/admin/cli/maintenance.php" --disable || true
   else
-    remote_bash "sudo -u www-data $(quote_shell "$PHP_CLI") $(quote_shell "$DEST_DIR/admin/cli/maintenance.php") --disable || true"
+    remote_bash "sudo -u www-data $(quote_shell "$MOODLE_PHP_CLI") $(quote_shell "$DEST_DIR/admin/cli/maintenance.php") --disable || true"
   fi
 fi
 

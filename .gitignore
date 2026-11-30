@@ -20,3 +20,6 @@ package-lock.json
 # Carpeta de descarte: las sesiones de Cowork no pueden borrar archivos en
 # carpetas montadas, asi que mueven ahi lo que hay que eliminar a mano.
 _to_delete/
+
+# Claude Code: ajustes personales de cada maquina (el compartido es .claude/settings.json)
+.claude/settings.local.json

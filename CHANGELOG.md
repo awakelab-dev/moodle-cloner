@@ -5,6 +5,20 @@ Every code iteration must bump the version in `VERSION` and add an entry below.
 
 Format: `YYYY-MM-DD - vX.Y.Z - Short description` followed by a bulleted list.
 
+## v0.28.0 - 2026-11-30
+
+Nuevo: cada plataforma declara su version de Moodle y de PHP, y todos los comandos PHP contra Moodle usan el binario de esa version (`php8.3`) en vez de `php` a secas. Necesario durante la migracion a Moodle 4.5 / PHP 8.3: en un mismo host conviven plataformas en 8.1 y en 8.3 (Sanase ya migro), y el `php` del sistema solo puede apuntar a una.
+
+- Nuevo `moodle_runtime.py` (stdlib): normaliza versiones, `php_cli(server)` -> `php8.3` o `php` si no hay version declarada (comportamiento anterior), tabla de PHP soportado por rama de Moodle y lectura de `$release` de `version.php`.
+- Plataformas: campos **Version Moodle** y **Version PHP** en el formulario (`moodle_version`, `php_version` en `inventario.json`, validados en `course_routes._server_from_payload`). La tarjeta muestra las versiones y el binario resultante.
+- Verificar plataforma: dos comprobaciones nuevas. *Version de PHP* ejecuta el binario en el servidor, compara con la declarada, avisa si Moodle no soporta esa combinacion e informa si ionCube esta cargado. *Version de Moodle* lee `$release` de `version.php` y la compara con la declarada. Sin version declarada quedan en `skip` con la version real del servidor.
+- Replicador de cursos (`course_copier.py`): backup (origen), restore, copia en el mismo Moodle, categorias y `awk_migrate_cloned_course` (`hito10-curso-clonado.php`) usan el PHP de su plataforma. Si el binario no existe, la migracion de informes lo dice explicitamente.
+- Instalador de plugins (`plugin_routes.py`): `upgrade.php` y `purge_caches.php` con el PHP de cada plataforma destino.
+- Replicador Alexia: `php_version` opcional para Catalejo y Alexia en su configuracion (`alexia_config.json`, o `CATALEJO_PHP_VERSION` / `ALEXIA_PHP_VERSION`).
+- Clonador de instancias: `app.py` pasa `MOODLE_PHP_CLI` segun la version del origen (inventario, o el campo nuevo *Version PHP origen* en origen manual). `moodle-clone-web.sh` lo usa para maintenance, replace, purge_caches, cron y maintenance del destino; `PHP_CLI` queda solo para `config_patch.php` en el host del Cloner. El vhost nuevo ya no tiene `php8.1-fpm.sock` fijo: usa `/run/php/php<version>-fpm.sock` (8.1 si no hay version declarada). Preflight nuevo: aborta antes de tocar nada si el binario no existe en origen o destino, o si falta el socket FPM en el destino.
+- Claude Code: `.claude/settings.json` con modelo Opus 5.5, esfuerzo `high` y reglas de permisos (preguntar antes de push, SSH/pm2 y lectura de credenciales; prohibido `push --force`/`reset --hard`). `CLAUDE.md` con la seccion de autonomia y la regla de `php_cli`. `.claude/settings.local.json` al `.gitignore`.
+- Deploy: `git pull` + `pm2 restart moodle-cloner-api`, sin dependencias nuevas. Despues, declarar las versiones en Plataformas: Sanase 4.5 / 8.3; el resto, su version actual (8.1) para que no dependan del `php` del sistema. Una plataforma sin version declarada sigue usando `php` como hasta ahora.
+
 ## v0.27.0 - 2026-11-29
 
 Nuevo: al copiar un curso a una plataforma de Grupo Aspasia que ya migro sus informes de iTOP a Awakelab (block_configurable_reports), el curso copiado queda migrado tambien, sin esperar al barrido nocturno.

@@ -17,6 +17,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import paramiko
 
+from moodle_runtime import php_cli
+
 from course_routes import CourseRouteError, _load_servers, _select_server
 
 REMOTE_TMP_DIR = "/tmp"
@@ -607,7 +609,7 @@ def install_plugin_on_server(
         _exec(
             result, ssh,
             step="Paso 3 - Ejecutar upgrade.php",
-            command=f"sudo -u {_q(web_user)} php {_q(upgrade_script)} --non-interactive",
+            command=f"sudo -u {_q(web_user)} {php_cli(server)} {_q(upgrade_script)} --non-interactive",
             sudo_password=sudo_password,
             timeout=3600,
         )
@@ -616,7 +618,7 @@ def install_plugin_on_server(
         _exec(
             result, ssh,
             step="Paso 4 - Ejecutar purge_caches.php",
-            command=f"sudo -u {_q(web_user)} php {_q(purge_script)}",
+            command=f"sudo -u {_q(web_user)} {php_cli(server)} {_q(purge_script)}",
             sudo_password=sudo_password,
             timeout=1800,
         )

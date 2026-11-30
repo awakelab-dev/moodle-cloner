@@ -25,6 +25,8 @@ from typing import Any, Optional
 
 import paramiko
 
+import moodle_runtime
+
 # Timeouts cortos a proposito: esto es un chequeo de salud, no una operacion de
 # clonado. El default de ssh/urllib puede tardar minutos en rendirse ante un
 # host que no responde, y aca lo que interesa es justamente saber rapido que no
@@ -221,6 +223,72 @@ def _check_config_php(ssh: paramiko.SSHClient, moodle_path: str) -> dict[str, An
     )
 
 
+def _check_php_version(ssh: paramiko.SSHClient, server: dict[str, Any]) -> dict[str, Any]:
+    """El binario PHP que usaran los comandos de esta plataforma existe y es
+    la version declarada.
+
+    Sin `php_version` declarada no es un fallo (es el comportamiento de antes
+    de v0.28.0), pero se informa que `php` del sistema resuelve hoy a una
+    version concreta: en un host con plataformas 8.1 y 8.3 conviviendo, ese
+    default puede no ser el de esta plataforma.
+    """
+    label = "Version de PHP"
+    php = moodle_runtime.php_cli(server)
+    declared = _text(server, "php_version")
+    status, out, err = _run(
+        ssh,
+        f"command -v {php} >/dev/null 2>&1 && {php} -r 'echo PHP_VERSION, \"|\", "
+        f"(extension_loaded(\"ionCube Loader\") ? \"si\" : \"no\");'",
+    )
+    if status != 0 or "|" not in out:
+        if declared:
+            return _check(
+                "php_version", label, "fail",
+                f"El servidor no tiene el binario {php} (declarada PHP {declared}). "
+                f"Instalar {php}-cli o corregir la version en la plataforma.",
+            )
+        return _check("php_version", label, "fail",
+                      f"No se pudo ejecutar `php` en el servidor: {err or out or 'sin salida'}")
+    real, ioncube = out.splitlines()[-1].split("|", 1)
+    detail_ion = f" ionCube cargado: {ioncube}."
+    if not declared:
+        return _check(
+            "php_version", label, "skip",
+            f"No declarada: los comandos usan `php`, que en este servidor es {real}.{detail_ion}",
+        )
+    if moodle_runtime.normalize_php_version(real) != declared:
+        return _check("php_version", label, "fail",
+                      f"{php} responde {real}, no {declared}.{detail_ion}")
+    problem = moodle_runtime.php_compat_problem(_text(server, "moodle_version"), declared)
+    if problem:
+        return _check("php_version", label, "fail", problem + detail_ion)
+    return _check("php_version", label, "ok", f"{php} -> PHP {real}.{detail_ion}")
+
+
+def _check_moodle_version(ssh: paramiko.SSHClient, server: dict[str, Any]) -> dict[str, Any]:
+    """`$release` del version.php de la plataforma contra la version declarada."""
+    label = "Version de Moodle"
+    moodle_path = _text(server, "moodle_path")
+    declared = _text(server, "moodle_version")
+    if not moodle_path:
+        return _check("moodle_version", label, "skip", "Sin ruta Moodle configurada.")
+    quoted = _quote(moodle_path.rstrip("/") + "/version.php")
+    status, out, _err = _run(ssh, f"grep -m1 '^\\$release' {quoted}")
+    if status != 0 or not out:
+        status, out, _err = _run(ssh, f"sudo -n grep -m1 '^\\$release' {quoted}")
+    real = moodle_runtime.parse_moodle_release(out)
+    if not real:
+        return _check("moodle_version", label, "fail",
+                      f"No se pudo leer $release de {moodle_path}/version.php.")
+    if not declared:
+        return _check("moodle_version", label, "skip",
+                      f"No declarada. El servidor tiene Moodle {real}.")
+    if moodle_runtime.moodle_branch(real) != moodle_runtime.moodle_branch(declared):
+        return _check("moodle_version", label, "fail",
+                      f"Declarada {declared}, pero el servidor tiene Moodle {real}.")
+    return _check("moodle_version", label, "ok", f"Moodle {real}.")
+
+
 def _ssh_failure_detail(exc: Exception, server: dict[str, Any]) -> str:
     host = _text(server, "host")
     port = int(server.get("port", 22))
@@ -311,10 +379,15 @@ def verify_server(server: dict[str, Any], index: int) -> dict[str, Any]:
                 "No se pudo comprobar: sin acceso SSH al servidor."
                 if path else "No esta configurada en el inventario.",
             ))
-        checks.append(_check(
-            "config_php", "config.php de Moodle", "skip",
-            "No se pudo comprobar: sin acceso SSH al servidor.",
-        ))
+        for check_id, label in (
+            ("config_php", "config.php de Moodle"),
+            ("php_version", "Version de PHP"),
+            ("moodle_version", "Version de Moodle"),
+        ):
+            checks.append(_check(
+                check_id, label, "skip",
+                "No se pudo comprobar: sin acceso SSH al servidor.",
+            ))
     else:
         try:
             for check_id, label, path, kind in path_specs:
@@ -322,6 +395,8 @@ def verify_server(server: dict[str, Any], index: int) -> dict[str, Any]:
                     _check_remote_path(ssh, check_id, label, path, kind=kind)
                 )
             checks.append(_check_config_php(ssh, _text(server, "moodle_path")))
+            checks.append(_check_php_version(ssh, server))
+            checks.append(_check_moodle_version(ssh, server))
         finally:
             try:
                 ssh.close()

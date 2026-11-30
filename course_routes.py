@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import db
+import moodle_runtime
 import platform_check
 from course_copier import (
     INVENTORY_FILE,
@@ -130,6 +131,11 @@ def _public_server(server: dict[str, Any], index: int) -> dict[str, Any]:
         "web_user": server["web_user"],
         "web_group": server.get("web_group") or server["web_user"],
         "sudo_requires_password": bool(server.get("sudo_requires_password", False)),
+        # Versiones declaradas en Plataformas. Vacias = no declaradas: los
+        # comandos usan `php` del sistema, como antes (ver moodle_runtime).
+        "moodle_version": str(server.get("moodle_version") or ""),
+        "php_version": str(server.get("php_version") or ""),
+        "php_cli": moodle_runtime.php_cli(server),
         "auth_method": auth_method,
         "has_ssh_key": bool(server.get("ssh_key_path")),
         "capabilities": _server_capabilities(server),
@@ -194,6 +200,11 @@ def _server_from_payload(
     web_user = read_text("web_user", required=True)
     web_group = read_text("web_group") or web_user
     ssh_key_path = read_text("ssh_key_path")
+    try:
+        moodle_version = moodle_runtime.normalize_moodle_version(read_text("moodle_version"))
+        php_version = moodle_runtime.normalize_php_version(read_text("php_version"))
+    except ValueError as exc:
+        raise CourseRouteError(400, str(exc)) from exc
 
     try:
         port = int(payload.get("port", 22))
@@ -214,6 +225,8 @@ def _server_from_payload(
         "moodle_path": moodle_path,
         "moodledata_path": moodledata_path,
         "vhost_path": vhost_path,
+        "moodle_version": moodle_version,
+        "php_version": php_version,
         "web_user": web_user,
         "web_group": web_group,
         "sudo_requires_password": _as_bool(payload.get("sudo_requires_password", False)),

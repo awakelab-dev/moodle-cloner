@@ -61,6 +61,7 @@ import db  # noqa: E402 — must load after .env
 import course_routes  # noqa: E402 — depends on paramiko, must load after .env
 import plugin_routes  # noqa: E402
 import alexia_routes  # noqa: E402
+import moodle_runtime  # noqa: E402
 
 HOST = os.getenv("APP_HOST", "0.0.0.0")
 PORT = int(os.getenv("APP_PORT", "8787"))
@@ -211,6 +212,9 @@ def validate_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     source_dir = str(payload.get("source_dir", "")).strip()
     source_data = str(payload.get("source_data", "")).strip()
     source_vhost = str(payload.get("source_vhost", "")).strip()
+    # Version de PHP del Moodle origen ("8.3"). Del inventario si el origen
+    # sale de ahi; en origen manual, opcional en el formulario. Vacia = `php`.
+    source_php_version_raw = payload.get("source_php_version", "")
     new_key = str(payload.get("new_key", "")).strip()
     new_domain = str(payload.get("new_domain", "")).strip()
     new_url = str(payload.get("new_url", "")).strip()
@@ -242,6 +246,7 @@ def validate_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
         source_dir = str(src_entry.get("moodle_path") or "").rstrip("/")
         source_data = str(src_entry.get("moodledata_path") or "")
         source_vhost = str(src_entry.get("vhost_path") or "")
+        source_php_version_raw = src_entry.get("php_version") or ""
         if not source_dir:
             raise ValueError(f"La plataforma origen '{src_name}' no tiene ruta Moodle configurada (moodle_path).")
         if not source_data:
@@ -292,6 +297,11 @@ def validate_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError("Directorio moodledata origen inválido.")
         if not is_safe_path(source_vhost):
             raise ValueError("Ruta de vhost origen inválida.")
+
+    try:
+        source_php_version = moodle_runtime.normalize_php_version(source_php_version_raw)
+    except ValueError as exc:
+        raise ValueError(f"Origen: {exc}")
 
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}", new_key):
         raise ValueError("new_key inválido. Usa letras, números, '_' o '-'.")
@@ -351,6 +361,7 @@ def validate_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
         "source_dir": source_dir,
         "source_data": source_data,
         "source_vhost": source_vhost,
+        "source_php_version": source_php_version,
         "new_key": new_key,
         "new_domain": new_domain,
         "new_url": new_url,
@@ -422,6 +433,10 @@ def run_clone_job(job_id: str, payload: Dict[str, Any]) -> None:
             # ahi; si no, los defaults de siempre.
             "SOURCE_SSH_USER": payload.get("source_ssh_user") or DEFAULT_SOURCE_SSH_USER,
             "SOURCE_SSH_KEY": payload.get("source_ssh_key") or REMOTE_SSH_KEY,
+            # CLI de Moodle en origen y destino (php8.3, o php si la plataforma
+            # no declara version); el script deriva de ahi el socket FPM del
+            # vhost nuevo. Ver moodle_runtime y el preflight del script.
+            "MOODLE_PHP_CLI": moodle_runtime.php_cli_for_version(payload.get("source_php_version")),
             "NEW_KEY": payload["new_key"],
             "NEW_DOMAIN": payload["new_domain"],
             "NEW_URL": payload["new_url"],
